@@ -185,8 +185,8 @@ export const useStore = create<State>()(
     }),
     {
       name: 'questline-session',
-      // sessionStorage = state resets when the tab/window closes
-      storage: createJSONStorage(() => sessionStorage),
+      // localStorage keeps synced calendar quests around after refreshes
+      storage: createJSONStorage(() => localStorage),
     },
   ),
 )

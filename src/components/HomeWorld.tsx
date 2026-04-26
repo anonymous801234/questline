@@ -8,6 +8,7 @@ import Decoration from './three/Decoration'
 import Island from './three/Island'
 import { useStore, type Quest, COINS } from '../store'
 import { playSfx } from '../audio'
+import { importCalendarQuests } from '../integrations/calendar'
 
 interface Props {
   onShop: () => void
@@ -29,6 +30,8 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
     addQuest,
   } = useStore()
   const [manualTitle, setManualTitle] = useState('')
+  const [syncingCalendar, setSyncingCalendar] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<string | null>(null)
 
   const [now, setNow] = useState(Date.now())
   const [confirmFor, setConfirmFor] = useState<Quest | null>(null)
@@ -70,6 +73,34 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
         .slice(0, 6),
     [quests],
   )
+
+  const syncCalendar = async () => {
+    setSyncingCalendar(true)
+    setSyncStatus(null)
+    try {
+      const imported = await importCalendarQuests()
+      let added = 0
+      for (const event of imported) {
+        const exists = quests.some(
+          (q) => q.source === 'calendar' && q.title === event.title && q.startTime === event.startTime,
+        )
+        if (exists) continue
+        addQuest({
+          title: event.title,
+          difficulty: event.difficulty,
+          source: 'calendar',
+          startTime: event.startTime,
+          durationMin: event.durationMin,
+        })
+        added += 1
+      }
+      setSyncStatus(added > 0 ? `Imported ${added} calendar event${added === 1 ? '' : 's'}.` : 'No calendar events found for today.')
+    } catch {
+      setSyncStatus('Calendar sync failed.')
+    } finally {
+      setSyncingCalendar(false)
+    }
+  }
 
   // Today's "boss" = hardest open quest, used for the boss-bar HUD
   const todaysBoss = useMemo(() => {
@@ -252,7 +283,7 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
         </div>
         <div className="space-y-1.5 max-h-56 overflow-y-auto">
           {upcoming.length === 0 && (
-            <div className="text-sm text-white/50 py-2">No quests scheduled. Sync your calendar.</div>
+            <div className="text-sm text-white/50 py-2">No quests scheduled yet.</div>
           )}
           {upcoming.map((q) => (
             <ScheduleRow
@@ -266,6 +297,13 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
               onRemove={() => removeQuest(q.id)}
             />
           ))}
+        </div>
+
+        <div className="mt-3 flex items-center gap-2">
+          <button onClick={syncCalendar} disabled={syncingCalendar} className="btn-ghost text-xs disabled:opacity-50">
+            {syncingCalendar ? 'Syncing…' : 'Sync calendar'}
+          </button>
+          {syncStatus && <div className="text-[11px] text-white/50">{syncStatus}</div>}
         </div>
 
         {/* Manual quick-add — no proof required */}
