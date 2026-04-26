@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Float, Html, OrbitControls, Sparkles, Stars } from '@react-three/drei'
 import * as THREE from 'three'
 import { motion, AnimatePresence } from 'framer-motion'
 import Avatar from './three/Avatar'
 import Decoration from './three/Decoration'
 import Island from './three/Island'
-import { useStore, type Quest, COINS } from '../store'
-import { playSfx } from '../audio'
+import { useStore, type Quest, type Mood, COINS } from '../store'
+import { playSfx, setMoodAudio } from '../audio'
 
 interface Props {
   onShop: () => void
@@ -27,11 +27,32 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
     removeQuest,
     finishQuest,
     addQuest,
+    mood,
+    lastMoodDate,
+    setMood,
   } = useStore()
   const [manualTitle, setManualTitle] = useState('')
+  const [showMoodModal, setShowMoodModal] = useState(false)
+
+  useEffect(() => {
+    const today = new Date().toISOString().slice(0, 10)
+    if (!mood || lastMoodDate !== today) setShowMoodModal(true)
+  }, [])
+
+  function handleMoodSelect(m: Mood) {
+    setMood(m)
+    setMoodAudio(m)
+    setShowMoodModal(false)
+  }
 
   const [now, setNow] = useState(Date.now())
   const [confirmFor, setConfirmFor] = useState<Quest | null>(null)
+  const [showConfetti, setShowConfetti] = useState(false)
+
+  function completeQuest(id: string) {
+    finishQuest(id)
+    setShowConfetti(true)
+  }
 
   // Tick clock + auto-prompt due quests
   useEffect(() => {
@@ -86,15 +107,11 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
   return (
     <div className="fixed inset-0">
       <Canvas shadows camera={{ position: [4, 3, 6], fov: 50 }}>
-        <color attach="background" args={['#070a14']} />
-        <fog attach="fog" args={['#0a1428', 12, 28]} />
-        <ambientLight intensity={0.18} color="#5a78a8" />
-        <directionalLight position={[-6, 12, -4]} intensity={0.45} color="#7dc7ff" castShadow shadow-mapSize={[2048, 2048]} />
+        <SceneLighting mood={mood} />
         {/* Sanctum's central spell glow */}
         <pointLight position={[0, 4, 0]} intensity={1} color="#7dc7ff" distance={14} />
         <Stars radius={80} depth={40} count={800} factor={3} fade speed={0.2} />
-        <Sparkles count={60} scale={[10, 6, 10]} size={2} speed={0.2} color="#7dc7ff" />
-        <Sparkles count={40} scale={[8, 5, 8]} size={1.6} speed={0.4} color="#ff8a3c" />
+        <MoodSparkles />
 
         {/* Sanctum — torchlit stone chamber base */}
         <SanctumBase />
@@ -114,7 +131,7 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
           now={now}
           onClick={(q) => {
             if (q.status === 'prompted') setConfirmFor(q)
-            else if (q.status !== 'completed') finishQuest(q.id)
+            else if (q.status !== 'completed') completeQuest(q.id)
           }}
         />
 
@@ -212,6 +229,15 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
           <div className="glass px-3 py-1.5 font-mono text-xs flex items-center gap-3">
             <span>🔥 {streakDays}d</span>
             <span>✦ <span className="text-gold">{coins}</span></span>
+            {mood && (
+              <button
+                className="opacity-70 hover:opacity-100 transition"
+                title="Change mood"
+                onClick={() => setShowMoodModal(true)}
+              >
+                {mood === 'tired' ? '😴' : mood === 'energized' ? '⚡' : '😌'}
+              </button>
+            )}
           </div>
           <div className="glass p-2 w-32">
             <div className="text-[9px] font-mono uppercase tracking-widest text-white/50 mb-1.5">Day Radar</div>
@@ -261,7 +287,7 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
               now={now}
               onClick={() => {
                 if (q.status === 'prompted') setConfirmFor(q)
-                else if (q.status !== 'completed') finishQuest(q.id)
+                else if (q.status !== 'completed') completeQuest(q.id)
               }}
               onRemove={() => removeQuest(q.id)}
             />
@@ -293,6 +319,53 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
           <button type="submit" className="btn-primary text-xs">Add</button>
         </form>
       </div>
+
+      {/* Confetti burst on quest completion */}
+      <AnimatePresence>
+        {showConfetti && <ConfettiBurst onDone={() => setShowConfetti(false)} />}
+      </AnimatePresence>
+
+      {/* Mood check-in — shown once per day */}
+      <AnimatePresence>
+        {showMoodModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ scale: 0.88, y: 16 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.88, y: 16 }}
+              className="glass p-8 max-w-sm w-full text-center"
+            >
+              <div className="text-4xl mb-1">🌅</div>
+              <div className="text-[11px] uppercase tracking-widest text-white/50 mt-2">Daily ritual</div>
+              <h3 className="font-display text-2xl font-bold mt-1">How are you feeling?</h3>
+              <p className="text-white/50 text-sm mt-1">Your island will reflect your energy today.</p>
+              <div className="mt-6 flex gap-3 justify-center">
+                {([
+                  { m: 'tired' as Mood,     emoji: '😴', label: 'Tired',     sub: 'Soft & dim',    color: '#6080c0' },
+                  { m: 'calm' as Mood,      emoji: '😌', label: 'Calm',      sub: 'Balanced',       color: '#50c0a0' },
+                  { m: 'energized' as Mood, emoji: '⚡', label: 'Energized', sub: 'Bright & bold',  color: '#ffd166' },
+                ] as const).map(({ m, emoji, label, sub, color }) => (
+                  <button
+                    key={m}
+                    onClick={() => handleMoodSelect(m)}
+                    className="flex-1 flex flex-col items-center gap-1.5 py-4 px-2 rounded-xl border transition hover:scale-105 active:scale-95"
+                    style={{ borderColor: `${color}66`, background: `${color}18` }}
+                  >
+                    <span className="text-3xl">{emoji}</span>
+                    <span className="text-sm font-semibold" style={{ color }}>{label}</span>
+                    <span className="text-[10px] text-white/40">{sub}</span>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Confirm prompt — "Are you doing this?" */}
       <AnimatePresence>
@@ -329,7 +402,7 @@ export default function HomeWorld({ onShop, onPlay }: Props) {
                 </button>
                 <button
                   onClick={() => {
-                    finishQuest(confirmFor.id)
+                    completeQuest(confirmFor.id)
                     playSfx('mana')
                     setConfirmFor(null)
                   }}
@@ -439,6 +512,200 @@ function DayRadar({ quests, now }: { quests: Quest[]; now: number }) {
         )
       })}
     </div>
+  )
+}
+
+/* ---------------- Confetti ---------------- */
+
+const CONFETTI_COLORS = ['#FFD166', '#FFADAD', '#BDB2FF', '#A0E7E5', '#ff8a3c', '#4ade80', '#f472b6', '#60d4f4']
+
+function ConfettiBurst({ onDone }: { onDone: () => void }) {
+  const particles = useMemo(() =>
+    Array.from({ length: 64 }, (_, i) => ({
+      id: i,
+      color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+      x: (Math.random() - 0.5) * (typeof window !== 'undefined' ? window.innerWidth * 1.3 : 800),
+      y: (Math.random() - 0.5) * (typeof window !== 'undefined' ? window.innerHeight * 1.3 : 600),
+      rotate: Math.random() * 720 - 360,
+      size: 6 + Math.random() * 8,
+      delay: Math.random() * 0.25,
+      isRect: Math.random() > 0.4,
+    })), [])
+
+  useEffect(() => {
+    const t = setTimeout(onDone, 2200)
+    return () => clearTimeout(t)
+  }, [onDone])
+
+  return (
+    <div className="fixed inset-0 pointer-events-none z-[60] flex items-center justify-center overflow-hidden">
+      {particles.map((p) => (
+        <motion.div
+          key={p.id}
+          initial={{ x: 0, y: 0, opacity: 1, scale: 0, rotate: 0 }}
+          animate={{ x: p.x, y: p.y, opacity: 0, scale: 1, rotate: p.rotate }}
+          transition={{ duration: 1.4 + Math.random() * 0.4, delay: p.delay, ease: 'easeOut' }}
+          style={{
+            position: 'absolute',
+            width: p.isRect ? p.size * 1.6 : p.size,
+            height: p.isRect ? p.size * 0.7 : p.size,
+            backgroundColor: p.color,
+            borderRadius: p.isRect ? 2 : '50%',
+          }}
+        />
+      ))}
+      {/* Central emoji pop */}
+      <motion.div
+        initial={{ scale: 0, opacity: 1 }}
+        animate={{ scale: [0, 1.8, 1.4], opacity: [1, 1, 0] }}
+        transition={{ duration: 1.0, ease: 'backOut' }}
+        className="text-6xl select-none absolute"
+        style={{ filter: 'drop-shadow(0 0 16px rgba(255,209,102,0.8))' }}
+      >
+        🎉
+      </motion.div>
+      {/* "Quest Banished!" label */}
+      <motion.div
+        initial={{ y: 0, opacity: 1, scale: 0.8 }}
+        animate={{ y: -80, opacity: 0, scale: 1.1 }}
+        transition={{ duration: 1.2, delay: 0.15, ease: 'easeOut' }}
+        className="absolute font-display font-bold text-xl text-gold"
+        style={{ textShadow: '0 0 20px #FFD16688' }}
+      >
+        Quest Banished! ✨
+      </motion.div>
+    </div>
+  )
+}
+
+/* ---------------- Day/Night lighting ---------------- */
+
+interface LightAnchor {
+  hour: number
+  sky: string; fog: string
+  ambient: string; ambientI: number
+  dir: string; dirI: number
+}
+
+const LIGHT_ANCHORS: LightAnchor[] = [
+  { hour: 0,  sky: '#020406', fog: '#020406', ambient: '#1a2040', ambientI: 0.06, dir: '#1a2860', dirI: 0.08 },
+  { hour: 5,  sky: '#1a0510', fog: '#180508', ambient: '#cc5020', ambientI: 0.18, dir: '#e06030', dirI: 0.25 },
+  { hour: 7,  sky: '#0e0818', fog: '#0c0c20', ambient: '#ff9050', ambientI: 0.25, dir: '#ffd080', dirI: 0.5  },
+  { hour: 9,  sky: '#070a14', fog: '#0a1428', ambient: '#5a78a8', ambientI: 0.18, dir: '#7dc7ff', dirI: 0.45 },
+  { hour: 12, sky: '#060c1c', fog: '#081428', ambient: '#6090c8', ambientI: 0.22, dir: '#ffe080', dirI: 0.65 },
+  { hour: 17, sky: '#0c0818', fog: '#100810', ambient: '#d06040', ambientI: 0.26, dir: '#ff8040', dirI: 0.4  },
+  { hour: 19, sky: '#08040e', fog: '#060210', ambient: '#5030a0', ambientI: 0.15, dir: '#3020a0', dirI: 0.2  },
+  { hour: 24, sky: '#020406', fog: '#020406', ambient: '#1a2040', ambientI: 0.06, dir: '#1a2860', dirI: 0.08 },
+]
+
+function getTargetLighting(hour: number, mood: Mood | null) {
+  let lo = LIGHT_ANCHORS[0]
+  let hi = LIGHT_ANCHORS[LIGHT_ANCHORS.length - 1]
+  for (let i = 0; i < LIGHT_ANCHORS.length - 1; i++) {
+    if (hour >= LIGHT_ANCHORS[i].hour && hour < LIGHT_ANCHORS[i + 1].hour) {
+      lo = LIGHT_ANCHORS[i]; hi = LIGHT_ANCHORS[i + 1]; break
+    }
+  }
+  const t = (hour - lo.hour) / Math.max(hi.hour - lo.hour, 0.001)
+  const lerpN = (a: number, b: number) => a + (b - a) * t
+  const sky    = new THREE.Color(lo.sky).lerp(new THREE.Color(hi.sky), t)
+  const fog    = new THREE.Color(lo.fog).lerp(new THREE.Color(hi.fog), t)
+  const ambient = new THREE.Color(lo.ambient).lerp(new THREE.Color(hi.ambient), t)
+  const dir    = new THREE.Color(lo.dir).lerp(new THREE.Color(hi.dir), t)
+  let ambientI = lerpN(lo.ambientI, hi.ambientI)
+  let dirI     = lerpN(lo.dirI, hi.dirI)
+
+  // Mood colour shifts — strong enough to see immediately
+  if (mood === 'tired') {
+    ambient.lerp(new THREE.Color('#2040a0'), 0.55)   // cool steel-blue
+    sky.lerp(new THREE.Color('#04060e'), 0.45)
+    fog.lerp(new THREE.Color('#04060e'), 0.45)
+    ambientI *= 0.60
+    dirI     *= 0.60
+  } else if (mood === 'energized') {
+    ambient.lerp(new THREE.Color('#ffa030'), 0.55)   // warm gold
+    dir.lerp(new THREE.Color('#ffdd70'), 0.45)
+    sky.lerp(new THREE.Color('#0a0c20'), 0.25)
+    ambientI *= 1.40
+    dirI     *= 1.40
+  } else if (mood === 'calm') {
+    ambient.lerp(new THREE.Color('#30c090'), 0.45)   // soft teal
+    sky.lerp(new THREE.Color('#040e10'), 0.25)
+    fog.lerp(new THREE.Color('#040e10'), 0.25)
+    ambientI *= 1.05
+  }
+
+  return { sky, fog, ambient, ambientI, dir, dirI }
+}
+
+function MoodSparkles() {
+  const mood = useStore((s) => s.mood)
+  const c1 = mood === 'tired' ? '#4060c0' : mood === 'energized' ? '#ffd166' : mood === 'calm' ? '#40d0a0' : '#7dc7ff'
+  const c2 = mood === 'tired' ? '#2040a0' : mood === 'energized' ? '#ff8a3c' : mood === 'calm' ? '#80e0c0' : '#ff8a3c'
+  return (
+    <>
+      <Sparkles count={60} scale={[10, 6, 10]} size={2} speed={0.2} color={c1} />
+      <Sparkles count={40} scale={[8, 5, 8]} size={1.6} speed={0.4} color={c2} />
+    </>
+  )
+}
+
+function SceneLighting({ mood }: { mood: Mood | null }) {
+  const { scene } = useThree()
+  const ambientRef  = useRef<THREE.AmbientLight>(null)
+  const dirRef      = useRef<THREE.DirectionalLight>(null)
+  const moodLightRef = useRef<THREE.PointLight>(null)
+  const currentSky  = useRef(new THREE.Color('#070a14'))
+  const currentFog  = useRef(new THREE.Color('#0a1428'))
+
+  useEffect(() => {
+    scene.background = currentSky.current
+    scene.fog = new THREE.Fog(currentFog.current, 12, 28)
+  }, [scene])
+
+  useFrame(() => {
+    const now = new Date()
+    const hour = now.getHours() + now.getMinutes() / 60
+    const target = getTargetLighting(hour, mood)
+    // fast lerp — visible within ~1 second
+    const RATE = 0.045
+
+    currentSky.current.lerp(target.sky, RATE)
+    currentFog.current.lerp(target.fog, RATE)
+    if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(currentFog.current)
+
+    if (ambientRef.current) {
+      ambientRef.current.color.lerp(target.ambient, RATE)
+      ambientRef.current.intensity += (target.ambientI - ambientRef.current.intensity) * RATE
+    }
+    if (dirRef.current) {
+      dirRef.current.color.lerp(target.dir, RATE)
+      dirRef.current.intensity += (target.dirI - dirRef.current.intensity) * RATE
+    }
+
+    // Mood accent fill light — large soft glow from above
+    if (moodLightRef.current) {
+      const moodColor = mood === 'tired' ? '#2040b0' : mood === 'energized' ? '#ffaa30' : '#30b890'
+      const moodIntensity = mood ? (mood === 'tired' ? 0.8 : mood === 'energized' ? 2.2 : 1.2) : 0
+      moodLightRef.current.color.lerp(new THREE.Color(moodColor), RATE)
+      moodLightRef.current.intensity += (moodIntensity - moodLightRef.current.intensity) * RATE
+    }
+  })
+
+  return (
+    <>
+      <ambientLight ref={ambientRef} intensity={0.18} color="#5a78a8" />
+      <directionalLight
+        ref={dirRef}
+        position={[-6, 12, -4]}
+        intensity={0.45}
+        color="#7dc7ff"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+      />
+      {/* Mood fill — large overhead coloured glow */}
+      <pointLight ref={moodLightRef} position={[0, 10, 0]} intensity={0} distance={28} decay={1.5} />
+    </>
   )
 }
 

@@ -4,6 +4,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 export type Difficulty = 'easy' | 'medium' | 'epic'
 export type AvatarKind = 'peach' | 'mint' | 'lavender'
 export type QuestStatus = 'scheduled' | 'prompted' | 'in_progress' | 'awaiting_proof' | 'completed' | 'skipped'
+export type Mood = 'tired' | 'energized' | 'calm'
 
 export interface Quest {
   id: string
@@ -84,10 +85,13 @@ interface State {
   streakDays: number
   lastCompletionDate?: string
   handsEnabled: boolean
+  mood: Mood | null
+  lastMoodDate?: string
 
   setAvatar: (a: AvatarKind) => void
   finishOnboarding: () => void
   setHandsEnabled: (b: boolean) => void
+  setMood: (m: Mood) => void
 
   addQuest: (q: Omit<Quest, 'id' | 'createdAt' | 'status'> & { status?: QuestStatus }) => void
   setStatus: (id: string, status: QuestStatus) => void
@@ -113,10 +117,12 @@ export const useStore = create<State>()(
       decorations: [],
       streakDays: 0,
       handsEnabled: false,
+      mood: null,
 
       setAvatar: (a) => set({ avatar: a }),
       finishOnboarding: () => set({ onboarded: true }),
       setHandsEnabled: (b) => set({ handsEnabled: b }),
+      setMood: (mood) => set({ mood, lastMoodDate: todayKey() }),
 
       addQuest: ({ status = 'scheduled', ...rest }) =>
         set((s) => ({
